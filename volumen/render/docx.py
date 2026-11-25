@@ -537,6 +537,8 @@ def add_table(doc, header, rows, cfg, usable, ratios=None, aligns=None, empty=No
     tcfg = cfg.get("table", {})
     n = len(header)
     ratios = ratios or [1] * n
+    hsc, bsc = style_cfg(cfg, "table_header"), style_cfg(cfg, "table_body")
+    ratios = model.min_width_ratios(header, rows, ratios, usable / 12700, hsc["size"], bsc["size"], hsc["bold"])
     tot = float(sum(ratios))
     widths = [int(usable * r / tot) for r in ratios]
     aligns = aligns or ["left"] * n

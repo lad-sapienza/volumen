@@ -174,6 +174,50 @@ def length_cm(spec, ref_cm):
 MARK = re.compile(r"^(?:==(.+)==|\[(.+)\]\{\.mark\})$", re.S)
 
 
+MIN_WIDTH_CODE = re.compile(r"^[A-Z0-9]+(?:-[A-Za-z0-9]+)+[.,;:]?$")   # identifiers: T-B-5, F1-20, S2-01
+
+
+def min_width_ratios(header, rows, ratios, width_pt, header_pt, body_pt, header_bold=True, pad_pt=11.0):
+    """Relative column weights adjusted so that no column is narrower than its longest unbreakable word
+    (header or cell): a word wider than its column overflows into the next one ("GraveRite").
+    A line may break after a hyphen, an en dash or a slash, so only the pieces between them count,
+    except in codes such as T-B-5 or F1-20, which are kept whole. Width estimated at 0.5 em per
+    character (0.55 em in bold) plus the cell padding (left + right). Columns already wide enough keep
+    their proportions; if even the minima do not fit, the minima are returned as weights."""
+    n = len(header)
+    ratios = [float(r) for r in (ratios or [1] * n)]
+    if len(ratios) != n or width_pt <= 0:
+        return ratios
+
+    def word_pt(cell, size, em):
+        text = re.sub(r"\{(?:==|\+\+|--|~~)|(?:==|\+\+|--|~~)\}|\{>>.*?<<\}|[*_`^]", "", str(cell or ""))
+        longest = 0
+        for w in text.split():
+            pieces = [w] if MIN_WIDTH_CODE.match(w) else re.split(r"(?<=[-–/])", w)
+            longest = max([longest] + [len(p) for p in pieces])
+        return longest * size * em
+
+    mins = []
+    for i in range(n):
+        w = word_pt(header[i], header_pt, 0.55 if header_bold else 0.5)
+        for r in rows:
+            if i < len(r):
+                w = max(w, word_pt(r[i], body_pt, 0.5))
+        mins.append(w + pad_pt)
+    if sum(mins) >= width_pt:
+        return [round(m, 1) for m in mins]
+    fixed = [False] * n
+    while True:
+        free = width_pt - sum(m for m, f in zip(mins, fixed) if f)
+        tot = sum(r for r, f in zip(ratios, fixed) if not f)
+        widths = [mins[i] if fixed[i] else free * ratios[i] / tot for i in range(n)]
+        short = [i for i in range(n) if not fixed[i] and widths[i] < mins[i]]
+        if not short:
+            return [round(w, 1) for w in widths]
+        for i in short:
+            fixed[i] = True
+
+
 def mark_text(part):
     """If `part` is a highlight (==t== / [t]{.mark}) -> the inner text, otherwise None."""
     m = MARK.match(part)

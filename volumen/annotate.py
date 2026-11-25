@@ -39,6 +39,16 @@ def _popup(page, a, rect):
     page.parent.xref_set_key(popup, "P", f"{page.xref} 0 R")
 
 
+def _marker_rect(page, tag, word_rect):
+    """Exact box of the marker on the page. The marker is often glued to the end of the preceding word
+    (a point comment right after "Bogdani." or "vessel"): the box of the whole word starts at its first
+    letter, and redacting from there would erase that letter instead of the marker."""
+    for hit in page.search_for(tag):
+        if hit.intersects(word_rect):
+            return hit
+    return fitz.Rect(word_rect.x1 - 0.1 * 7, word_rect.y0, word_rect.x1, word_rect.y1)
+
+
 def annotate_pdf(path, annot):
     doc = fitz.open(path)
     words = _words(doc)
@@ -58,7 +68,7 @@ def annotate_pdf(path, annot):
             span += [(w[0], w[1]) for w in words[i + 1:i + 1 + n]]
         found.append((it, pno, rect, span))
     for it, pno, rect, span in found:                 # away with the markers (white text of 0.1 pt)
-        doc[pno].add_redact_annot(fitz.Rect(rect.x0, rect.y0, rect.x0 + 0.1 * 7, rect.y1))
+        doc[pno].add_redact_annot(_marker_rect(doc[pno], it["tag"], rect))
     for page in doc:
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
     rgb = tuple(int(annot["color"][i:i + 2], 16) / 255 for i in (0, 2, 4))

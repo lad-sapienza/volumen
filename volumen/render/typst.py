@@ -368,7 +368,7 @@ def render_image(cfg, path, caption, max_w_cm, max_h_cm, space_before_pt=None, s
     return "\n".join(parts)
 
 
-def render_table(cfg, header, rows, ratios=None, aligns=None, empty_cell=None, caption="", markup=True):
+def render_table(cfg, header, rows, ratios=None, aligns=None, empty_cell=None, caption="", markup=True, width_cm=None):
     """Column widths from ratios (relative weights, not cm), rule thickness from table.rule_pt/
     header_rule_pt, font/size/bold/colour of header and body from styles.table_header/
     table_body. markup=True: cells may contain **bold**/*italic*."""
@@ -377,6 +377,9 @@ def render_table(cfg, header, rows, ratios=None, aligns=None, empty_cell=None, c
     body_sc = style_cfg(cfg, "table_body")
     n = len(header)
     ratios = ratios or [1] * n
+    if width_cm:                                  # no column narrower than its longest word
+        ratios = model.min_width_ratios(header, rows, ratios, width_cm * 72 / 2.54,
+                                        header_sc["size"], body_sc["size"], header_sc["bold"], pad_pt=10)
     aligns = aligns or [body_sc["align"]] * n
     rule_pt = tcfg.get("rule_pt", 0.75)
     header_rule_pt = tcfg.get("header_rule_pt", 0.5)
@@ -883,7 +886,7 @@ def build_source(cfg, volume):
                 tc = table_classes.get(b.klass, {})      # table class: table.classes.<name>
                 tbl = render_table(cfg, b.header, b.rows, ratios=tc.get("col_ratios") or b.ratios, aligns=b.aligns,
                                    caption=b.caption, empty_cell=tc.get("empty_cell", empty_cell),
-                                   markup=tc.get("markup", True))
+                                   markup=tc.get("markup", True), width_cm=usable_cm)
                 if in_flow and len(b.rows) <= 20:      # short tables: they float at full width
                     tbl = (f'#place(auto, scope: "parent", float: true, clearance: 12pt)[\n{tbl}\n]')
                 out.append(tbl)
