@@ -67,15 +67,18 @@ class Figure:
     height: Optional[str] = None
     position: Optional[str] = None   # auto | top | bottom | column | left | right (multi-column Typst only)
     wrap: int = 1                 # with position left/right: how many following paragraphs wrap around
-    group: Optional[str] = None   # 'end': end-of-section figure (consecutive ones become a FigureGroup)
+    group: Optional[str] = None   # 'end': end-of-section figure; 'row': side by side (consecutive ones become a FigureGroup)
     align: Optional[str] = None   # left | center | right (frontmatter images; default: centre)
+    cols: Optional[int] = None    # with group=row: images per row (from this figure on)
 
 
 @dataclass
 class FigureGroup:
-    """End-of-chapter/section figures. With title: dedicated section (title page)."""
+    """End-of-chapter/section figures (layout 'stack'), or figures side by side in one row (layout 'row').
+    With title: dedicated section (title page)."""
     figures: list
     title: Optional[str] = None
+    layout: str = "stack"         # stack | row
 
 
 @dataclass

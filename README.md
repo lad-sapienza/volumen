@@ -37,6 +37,11 @@ says what it looks like.
   usable width; free height), `space_before_pt`, `space_after_pt`. Example: `plan` (floor plans).
   A class not defined in the style is reported in `anomalies.md` and the figure stays normal.
 - Consecutive `{group=end}` figures: grouped as end-of-section figures (a grid in Word).
+- Consecutive `{group=row}` figures: placed **side by side in one row** (equal cells, each with its own caption and
+  number; 3, 4, ... images are fine). Without more attributes the whole sequence is one row; `{group=row cols=3}` on
+  the first figure of a row sets the images per row (a longer sequence wraps into several rows, `cols` carries over
+  to the following rows). A row is never split across pages. Spacing between cells: `images.row_gutter_cm`
+  (default 0.5). `width` is ignored inside a row.
 
 Migration from earlier versions (style keys): `table.col_ratios` → `table.classes.finds` (with `markup: false`,
 `full_width: true`); `images.plan_width_pct`, `plan_space_before_pt`, `plan_space_after_pt` → `images.classes.plan`.
@@ -453,6 +458,7 @@ Tables with more than 20 rows are always full width; shorter ones, in multi-colu
 | `images.figures_landscape_per_page` | – | W: how many landscape figures per page in figure sections (without it: maximum height `max_height_cm`) |
 | `images.figures_row_reserve_cm` | `1.2` | W: space reserved per row in figure sections |
 | `images.classes.<name>` | – | `{class=name}` classes: `width_pct` (of the usable width; free height; default 100), `space_before_pt`, `space_after_pt` (default as `figure_space_before_pt`) |
+| `images.finds_suffix`, `images.finds_scale`, `images.finds_dpi` | `-finds`, `1:2`, `300` | find photographs: a file whose name ends with the suffix (e.g. `F1-04-finds.jpg`) is printed at a fixed scale, width = pixels / DPI of the file × 2.54 × scale (same size on every card; the raster's own scale bar stays correct). Explicit `width`/`height`/`class` win. Reported: no DPI in the file, DPI different from `finds_dpi`, wider than the text block (then reduced) |
 
 ### typst, links, typography, annotations
 

@@ -202,6 +202,37 @@ class Engine(unittest.TestCase):
         self.assertIn("wrap-content", text)                                # figure with text around it
         self.assertIn("A-1", text)
 
+    def test_finds_photographs_are_printed_at_a_fixed_scale(self):
+        from PIL import Image
+        from volumen.reports import Anomalies
+        from volumen.sources.markdown import finds_width_cm
+        tmp = Path(tempfile.mkdtemp(prefix="volumen-finds-"))
+        Image.new("RGB", (1506, 631)).save(tmp / "F1-04-finds.jpg", dpi=(300, 300))
+        Image.new("RGB", (1506, 631)).save(tmp / "F1-04-plan.jpg", dpi=(300, 300))
+        Image.new("RGB", (1506, 631)).save(tmp / "F1-05-finds.jpg")
+        Image.new("RGB", (2907, 1601)).save(tmp / "F1-11-finds.jpg", dpi=(300, 300))
+        cfg = {"page": {"size": "A4", "margin_interior": 4, "margin_exterior": 3}}
+        an = Anomalies()
+        self.assertAlmostEqual(finds_width_cm(tmp / "F1-04-finds.jpg", cfg, an, "F1-04", "x.md"), 6.38, places=2)
+        self.assertIsNone(finds_width_cm(tmp / "F1-04-plan.jpg", cfg, an, "F1-04", "x.md"))   # no suffix
+        self.assertEqual(len(an.rows), 0)
+        self.assertIsNone(finds_width_cm(tmp / "F1-05-finds.jpg", cfg, an, "F1-05", "x.md"))  # no DPI
+        self.assertEqual(len(an.rows), 1)
+        cfg["images"] = {"finds_scale": 1}                                                    # 1:1 -> too wide
+        self.assertAlmostEqual(finds_width_cm(tmp / "F1-11-finds.jpg", cfg, an, "F1-11", "x.md"), 14.0)
+        self.assertEqual(len(an.rows), 2)
+
+    def test_figure_rows_split_by_cols(self):
+        from volumen import model
+        from volumen.sources.markdown import group_end_figures
+        def fig(n, group="row", cols=None):
+            return model.Figure(Path(f"{n}.png"), f"Fig. {n}", group=group, cols=cols)
+        blocks = [fig(1), fig(2), fig(3), model.Text("x"), fig(4, cols=2), fig(5), fig(6), fig(7), fig(8, "end")]
+        out = group_end_figures(blocks, {})
+        self.assertEqual([(type(b).__name__, getattr(b, "layout", None), len(getattr(b, "figures", []))) for b in out],
+                         [("FigureGroup", "row", 3), ("Text", None, 0), ("FigureGroup", "row", 2),
+                          ("FigureGroup", "row", 2), ("FigureGroup", "stack", 1)])
+
     def test_inline_highlight_and_attribute_comments(self):
         from volumen import model
         from volumen.render.typst import md_inline_to_typst as f

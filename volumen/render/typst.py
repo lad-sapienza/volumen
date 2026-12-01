@@ -332,7 +332,7 @@ def typst_readable(path):
 
 
 def render_image(cfg, path, caption, max_w_cm, max_h_cm, space_before_pt=None, space_after_pt=None,
-                 width_cm=None, height_cm=None, align="center"):
+                 width_cm=None, height_cm=None, align="center", block_w_cm=None):
     """Image + caption as separate blocks (no #figure: the numbering
     'Fig. <prefix>.<n>.' is already computed by this script and must not be duplicated
     by Typst's automatic 'Figure N:' counter). Image and caption are
@@ -361,7 +361,7 @@ def render_image(cfg, path, caption, max_w_cm, max_h_cm, space_before_pt=None, s
         parts.append(f"#v({space_before_pt}pt)")
     # block width = that of the image (with a minimum): the caption wraps below the image,
     # without widening the figure's column (wrap) nor extending beyond the image
-    cap_w = max(w, cfg.get("images", {}).get("min_caption_cm", 5.0))
+    cap_w = block_w_cm or max(w, cfg.get("images", {}).get("min_caption_cm", 5.0))   # block_w_cm: grid cell (row)
     parts.append(f"#align({align}, block(breakable: false, width: {cap_w:.2f}cm)[\n" + "\n".join(group) + "\n])")
     if space_after_pt is not None:
         parts.append(f"#v({space_after_pt}pt)")
@@ -745,6 +745,23 @@ def build_source(cfg, volume):
             f"{pos if pos in ('top', 'bottom') else float_pos} + center"
         return f'#place({align}, scope: "parent", float: true, clearance: {gap}pt)[{body}]'
 
+    def figure_row(g, in_flow):
+        """Figures side by side (`group=row`): one grid with a cell per figure (equal widths, image and caption
+        in the cell, aligned at the top). Never split across pages; in the column flow it floats at full width."""
+        n = len(g.figures)
+        gap_cm = icfg.get("row_gutter_cm", 0.5)
+        cell_cm = (usable_cm - gap_cm * (n - 1)) / n
+        cells = []
+        for f in g.figures:
+            h_cm = model.length_cm(f.height, cell_cm)
+            cells.append("[" + render_image(cfg, f.path, f.caption, cell_cm, icfg.get("flow_max_height_cm", max_h_cm),
+                                            height_cm=h_cm, block_w_cm=cell_cm) + "]")
+        grid = (f'#block(breakable: false, width: 100%)[#grid(columns: ({", ".join(["1fr"] * n)}), '
+                f'column-gutter: {gap_cm}cm, align: top, {", ".join(cells)})]')
+        if in_flow:
+            return f'#place(auto, scope: "parent", float: true, clearance: {max((fig_before or 0), (fig_after or 0), 10)}pt)[{grid}]'
+        return f"#v({fig_before}pt)\n{grid}" + (f"\n#v({fig_after}pt)" if fig_after is not None else "")
+
     def wrap_fig(w, col_w_cm, indent):
         f = w.fig
         uses_wrap.append(1)
@@ -891,6 +908,8 @@ def build_source(cfg, volume):
                     tbl = (f'#place(auto, scope: "parent", float: true, clearance: 12pt)[\n{tbl}\n]')
                 out.append(tbl)
                 out.append(f"#v({table_after}pt)" if not (in_flow and len(b.rows) <= 20) else "")
+            elif isinstance(b, model.FigureGroup) and b.layout == "row":
+                out.append(figure_row(b, in_flow))
             elif isinstance(b, model.FigureGroup):
                 if b.title is not None:
                     sys.exit("A figures section with a title (end_images_placement = "

@@ -175,6 +175,54 @@ def resolve_refs(blocks, labels, cid, fname, an):
             b.caption = sub(b.caption)
 
 
+def finds_scale(spec):
+    """images.finds_scale: 0.5, "0.5" or "1:2" -> factor (print size / real size); None if invalid."""
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*(?::\s*([0-9]*\.?[0-9]+))?\s*", str(spec))
+    if not m:
+        return None
+    a, b = float(m.group(1)), float(m.group(2)) if m.group(2) else None
+    f = a / b if b else a
+    return f if f > 0 else None
+
+
+def finds_width_cm(path, cfg, an, cid, fname):
+    """Fixed print scale for the find photographs (file name ending with images.finds_suffix, default
+    `-finds`): the rasters carry a scale bar and share one resolution (images.finds_dpi, default 300),
+    so the width on the page is pixels / dpi * 2.54 * images.finds_scale (default 1:2). None = not a
+    find photograph or not scalable (reported)."""
+    icfg = cfg.get("images", {})
+    suffix = str(icfg.get("finds_suffix", "-finds")).lower()
+    if not suffix or not Path(path).stem.lower().endswith(suffix):
+        return None
+    scale = finds_scale(icfg.get("finds_scale", "1:2"))
+    if scale is None:
+        an.add(cid, "invalid images.finds_scale (e.g. 1:2 or 0.5)", fname, str(icfg.get("finds_scale")))
+        return None
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            px, dpi = im.size[0], im.info.get("dpi")
+    except Exception:
+        an.add(cid, "find photograph cannot be read", fname, Path(path).name)
+        return None
+    if not dpi or not dpi[0]:
+        an.add(cid, "find photograph without DPI metadata: not scaled", fname, Path(path).name)
+        return None
+    expected = float(icfg.get("finds_dpi", 300))
+    if abs(dpi[0] - expected) > 1:
+        an.add(cid, f"find photograph not at {expected:g} dpi: scale differs from the others", fname,
+               f"{Path(path).name}: {dpi[0]:g} dpi")
+    w = px / dpi[0] * 2.54 * scale
+    pg = cfg.get("page", {})
+    usable = (21.0 if pg.get("size", "A4").upper() == "A4" else 21.59) - sum(
+        (pg.get("margin_interior", pg.get("margin_left_cm", 2.5)), pg.get("margin_exterior", pg.get("margin_right_cm", 2.5))))
+    if w > usable + 0.01:
+        an.add(cid, f"find photograph wider than the text block at this scale ({w:.1f} > {usable:.1f} cm): reduced, "
+                    "no longer on scale", fname, Path(path).name)
+        return usable
+    return w
+
+
 def find_image(name, dirs):
     for n in (name, unquote(name).strip("<>")):      # Obsidian encodes spaces (%20)
         for d in dirs:
@@ -189,18 +237,44 @@ def group_end_figures(blocks, ch):
     if ch.get("end_images_placement", "after_item") == "figures_section":
         print("Note: end_images_placement=figures_section is not supported "
               "(end-of-section figures stay where they are).", file=sys.stderr)
-    out, run = [], []
-    for b in blocks:
-        if isinstance(b, model.Figure) and b.group == "end":
-            run.append(b)
-            continue
-        if run:
+    out, run, kind = [], [], None
+
+    def close():
+        nonlocal run, kind
+        if run and kind == "row":
+            out.extend(split_rows(run))
+        elif run:
             out.append(model.FigureGroup(run))
-            run = []
+        run, kind = [], None
+
+    for b in blocks:
+        if isinstance(b, model.Figure) and b.group in ("end", "row"):
+            if kind != b.group:
+                close()
+            run.append(b)
+            kind = b.group
+            continue
+        close()
         out.append(b)
-    if run:
-        out.append(model.FigureGroup(run))
+    close()
     return out
+
+
+def split_rows(run):
+    """Consecutive `group=row` figures -> FigureGroup(layout='row'), one per row. The whole sequence is one row
+    unless `cols=N` is given on the first figure of a row: N images per row from there on (until another `cols`
+    on the first figure of a later row). `cols` on a figure in the middle of a row is ignored."""
+    rows, cur, size = [], [], None
+    for f in run:
+        if f.cols and not cur:
+            size = f.cols
+        cur.append(f)
+        if size and len(cur) >= size:
+            rows.append(cur)
+            cur = []
+    if cur:
+        rows.append(cur)
+    return [model.FigureGroup(r, layout="row") for r in rows]
 
 
 def load_chapter(cfg, ch, base_dir, an, text=None, md_path=None):
@@ -508,11 +582,21 @@ def load_chapter(cfg, ch, base_dir, an, text=None, md_path=None):
                 an.add(cid, "figure class not defined in the style of volume.md (images.classes)", md_path.name,
                        f"{name}: {klass}")
                 klass = None
+            width = attrs.get("width")
+            if not width and not attrs.get("height") and not klass:
+                fw = finds_width_cm(p, cfg, an, cid, md_path.name)
+                width = f"{fw:.3f}cm" if fw else None
+            cols = attrs.get("cols")
+            if cols and not (cols.isdigit() and int(cols) >= 1):
+                an.add(cid, "invalid cols attribute (a positive number)", md_path.name, f"{name}: {cols}")
+                cols = None
+            if cols and attrs.get("group") != "row":
+                an.add(cid, "cols is only used with group=row", md_path.name, name)
             blocks.append(model.Figure(p, f"{label} {cap}" if cap else label,
                                        klass=klass,
-                                       width=attrs.get("width"), height=attrs.get("height"),
+                                       width=width, height=attrs.get("height"),
                                        position=pos, wrap=int(attrs["wrap"]) if attrs.get("wrap", "").isdigit() else 1,
-                                       group=attrs.get("group")))
+                                       group=attrs.get("group"), cols=int(cols) if cols else None))
         else:
             cur.append(line.strip())
     if div is not None:

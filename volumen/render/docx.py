@@ -837,11 +837,12 @@ def strip_table_borders(table):
     tblPr.append(borders)
 
 
-def add_portrait_pair(doc, cfg, usable, left, right, an=None):
-    """Two portrait images side by side in a table without borders."""
-    gap = Cm(0.5)
-    col_w = int((usable - gap) / 2)
-    table = doc.add_table(rows=1, cols=2)
+def add_figure_row(doc, cfg, usable, figures, an=None, gap_cm=0.5):
+    """N images (path, caption) side by side in a table without borders, equal columns."""
+    gap = Cm(gap_cm)
+    n = len(figures)
+    col_w = int((usable - gap * (n - 1)) / n)
+    table = doc.add_table(rows=1, cols=n)
     table.autofit = False
     layout = OxmlElement("w:tblLayout")
     layout.set(qn("w:type"), "fixed")
@@ -849,9 +850,14 @@ def add_portrait_pair(doc, cfg, usable, left, right, an=None):
     strip_table_borders(table)
     set_cell_margins(table)
     cells = table.rows[0].cells
-    for cell, (path, caption) in zip(cells, (left, right)):
+    for cell, (path, caption) in zip(cells, figures):
         cell.width = col_w
         add_image(cell, path, cfg, caption, max_width=col_w, paragraph=cell.paragraphs[0], an=an)
+
+
+def add_portrait_pair(doc, cfg, usable, left, right, an=None):
+    """Two portrait images side by side in a table without borders."""
+    add_figure_row(doc, cfg, usable, [left, right], an=an)
 
 
 def add_figures_section(doc, cfg, usable, usable_h, figures, an=None):
@@ -1035,6 +1041,9 @@ def build_document(cfg, volume, an):
                 add_table(doc, b.header, b.rows, cfg, usable, ratios=tc.get("col_ratios") or b.ratios, aligns=b.aligns,
                           caption=b.caption, empty=tc.get("empty_cell", cfg.get("table", {}).get("empty_cell", "–")),
                           markup=tc.get("markup", True))
+            elif isinstance(b, model.FigureGroup) and b.layout == "row":
+                add_figure_row(doc, cfg, usable, [(f.path, f.caption) for f in b.figures], an=an,
+                               gap_cm=cfg.get("images", {}).get("row_gutter_cm", 0.5))
             elif isinstance(b, model.FigureGroup):
                 if b.title is not None:
                     add_figures_title_page(doc, b.title)
